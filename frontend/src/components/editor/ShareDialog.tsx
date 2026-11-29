@@ -465,8 +465,10 @@ export function ShareDialog({ open, onClose, designId, focusRequests }: { open: 
           {/* People */}
           <section>
             <h3 className="mb-2 text-sm font-semibold text-neutral-800">{tr("editor.invite_people")}</h3>
-            <div className="flex items-end gap-2">
-              <div className="flex-1">
+            {/* Wraps like the link row below: on a phone the email field keeps
+                a usable width and the button drops to a second line. */}
+            <div className="flex flex-wrap items-end gap-2">
+              <div className="min-w-[10rem] flex-1">
                 <Input
                   type="email"
                   placeholder={tr("editor.email_address")}
@@ -479,7 +481,7 @@ export function ShareDialog({ open, onClose, designId, focusRequests }: { open: 
                 />
               </div>
               <ModeSelect value={inviteMode} onChange={setInviteMode} disabled={inviting} ariaLabel={tr("editor.access_level_for_the_invitation")} />
-              <Button size="sm" onClick={() => void invite()} disabled={inviting || !invitee.trim()}>
+              <Button size="sm" className="ms-auto shrink-0" onClick={() => void invite()} disabled={inviting || !invitee.trim()}>
                 {inviting ? tr("editor.inviting") : tr("editor.invite")}
               </Button>
             </div>
@@ -558,19 +560,28 @@ export function ShareDialog({ open, onClose, designId, focusRequests }: { open: 
 
             {/* Create form: a clean primary row, with advanced settings tucked away. */}
             <div className="rounded-xl border border-neutral-200 bg-neutral-50/60 p-3">
-              <div className="flex items-center gap-2">
+              {/* The row wraps: in a longer language, or a browser with wider
+                  form controls, the button drops to a second line instead of
+                  leaving the card. */}
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="hidden text-sm text-neutral-600 sm:inline">{tr("editor.anyone_with_the_link")}</span>
                 <ModeSelect value={linkMode} onChange={setLinkMode} disabled={creatingLink} ariaLabel={tr("editor.access_level_for_the_new_link")} />
                 {/* C36: naming the audience up front makes the insights panel
-                    read as people (tr("editor.dial_investor")), not tokens. */}
-                <Input
-                  placeholder={tr("editor.name_this_link_optional")}
-                  aria-label={tr("editor.link_name")}
-                  value={linkLabel}
-                  maxLength={80}
-                  onChange={(e) => setLinkLabel(e.target.value)}
-                  className="h-9 min-w-0 flex-1"
-                />
+                    read as people (tr("editor.dial_investor")), not tokens.
+                    Input renders its own wrapper, so the sizing goes on a div
+                    here: on the field itself it never reaches the flex item,
+                    which then holds the field at its default 20-character
+                    width. */}
+                <div className="min-w-[8rem] flex-1">
+                  <Input
+                    placeholder={tr("editor.name_this_link_optional")}
+                    aria-label={tr("editor.link_name")}
+                    value={linkLabel}
+                    maxLength={80}
+                    onChange={(e) => setLinkLabel(e.target.value)}
+                    className="h-9 min-w-0"
+                  />
+                </div>
                 <Button size="sm" className="ms-auto shrink-0 gap-1" onClick={() => void createLink()} disabled={creatingLink}>
                   <Plus size={15} /> {creatingLink ? tr("editor.creating") : tr("editor.create_link")}
                 </Button>
