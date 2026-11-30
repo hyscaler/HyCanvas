@@ -30,6 +30,11 @@ describe("formula - extended math", () => {
     expect(evaluate("=CEILING(2.5,1)", ctx)).toBe(3);
     expect(evaluate("=FLOOR(2.5,1)", ctx)).toBe(2);
   });
+  it("ROUND rounds half away from zero for negatives", () => {
+    expect(evaluate("=ROUND(-2.5,0)", ctx)).toBe(-3);
+    expect(evaluate("=ROUND(-1.005,2)", ctx)).toBe(-1.01);
+    expect(evaluate("=ROUND(-0.4,0)", ctx)).toBe(0);
+  });
   it("PRODUCT/MEDIAN over ranges", () => {
     const c = ctxFrom({ A1: 2, A2: 3, A3: 4 });
     expect(evaluate("=PRODUCT(A1:A3)", c)).toBe(24);
@@ -69,6 +74,11 @@ describe("formula - conditional aggregation", () => {
     expect(evaluate('=COUNTIF(B1:B3,"x")', ctx)).toBe(2);
     expect(evaluate('=SUMIF(B1:B3,"x",A1:A3)', ctx)).toBe(40); // A1+A3
     expect(evaluate("=AVERAGEIF(A1:A3,\">=20\")", ctx)).toBe(25);
+  });
+  it("COUNTIF counts blank cells with \"\" and non-blank cells with \"<>\"", () => {
+    const c = ctxFrom({ A1: 1, A2: null, A3: "x", A4: null });
+    expect(evaluate('=COUNTIF(A1:A4,"")', c)).toBe(2);
+    expect(evaluate('=COUNTIF(A1:A4,"<>")', c)).toBe(2);
   });
 });
 
