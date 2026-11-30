@@ -22,6 +22,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -488,29 +489,66 @@ func slideOverlayXY(c TimelineClip, W, H, startS, clipDurS, fps float64) (string
 }
 
 // cssColorToFF maps the subset of CSS colors the editor writes (hex and
-// rgba()) to ffmpeg color syntax; anything unparseable falls back to black.
+// rgb()/rgba()) to ffmpeg color syntax; anything else falls back.
+//
+// The result is written into the filter graph outside any quoting, so this is
+// also the gate that keeps a color a color: the output is built only from hex
+// digits and formatted numbers, never from the input text itself. A value with
+// anything after the color (an option separator, another filter) is not a
+// color and gets the fallback.
 func cssColorToFF(css string, fallback string) string {
 	css = strings.TrimSpace(css)
 	if css == "" {
 		return fallback
 	}
-	if strings.HasPrefix(css, "#") {
-		return "0x" + strings.TrimPrefix(css, "#")
+	if hex, ok := strings.CutPrefix(css, "#"); ok {
+		for i := 0; i < len(hex); i++ {
+			c := hex[i]
+			if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F') {
+				return fallback
+			}
+		}
+		switch len(hex) {
+		case 6, 8:
+			return "0x" + hex
+		case 3, 4:
+			// ffmpeg reads RRGGBB[AA] only, so the shorthand is expanded.
+			var b strings.Builder
+			b.WriteString("0x")
+			for i := 0; i < len(hex); i++ {
+				b.WriteByte(hex[i])
+				b.WriteByte(hex[i])
+			}
+			return b.String()
+		}
+		return fallback
 	}
 	if strings.HasPrefix(css, "rgba(") || strings.HasPrefix(css, "rgb(") {
-		inner := css[strings.Index(css, "(")+1 : strings.LastIndex(css, ")")]
-		parts := strings.Split(inner, ",")
-		if len(parts) >= 3 {
-			var r, g, b int
-			var a float64 = 1
-			fmt.Sscanf(strings.TrimSpace(parts[0]), "%d", &r)
-			fmt.Sscanf(strings.TrimSpace(parts[1]), "%d", &g)
-			fmt.Sscanf(strings.TrimSpace(parts[2]), "%d", &b)
-			if len(parts) >= 4 {
-				fmt.Sscanf(strings.TrimSpace(parts[3]), "%f", &a)
-			}
-			return fmt.Sprintf("0x%02X%02X%02X@%.2f", r, g, b, a)
+		if !strings.HasSuffix(css, ")") {
+			return fallback
 		}
+		inner := css[strings.Index(css, "(")+1 : len(css)-1]
+		parts := strings.Split(inner, ",")
+		if len(parts) != 3 && len(parts) != 4 {
+			return fallback
+		}
+		var ch [3]int
+		for i := 0; i < 3; i++ {
+			v, err := strconv.ParseFloat(strings.TrimSpace(parts[i]), 64)
+			if err != nil || math.IsNaN(v) {
+				return fallback
+			}
+			ch[i] = int(math.Round(math.Max(0, math.Min(255, v))))
+		}
+		a := 1.0
+		if len(parts) == 4 {
+			v, err := strconv.ParseFloat(strings.TrimSpace(parts[3]), 64)
+			if err != nil || math.IsNaN(v) {
+				return fallback
+			}
+			a = math.Max(0, math.Min(1, v))
+		}
+		return fmt.Sprintf("0x%02X%02X%02X@%.2f", ch[0], ch[1], ch[2], a)
 	}
 	return fallback
 }

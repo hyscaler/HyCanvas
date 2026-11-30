@@ -183,7 +183,9 @@ export const functions: Record<string, Fn> = {
     const digitsArg = args.length > 1 ? toNumber(scalar(args[1])) : 0;
     if (isError(digitsArg)) return digitsArg;
     const factor = Math.pow(10, digitsArg);
-    return Math.round((x + Number.EPSILON) * factor) / factor;
+    // Round half away from zero (Excel): Math.round alone sends -2.5 to -2.
+    const rounded = Math.round((Math.abs(x) + Number.EPSILON) * factor) / factor;
+    return x < 0 ? -rounded || 0 : rounded;
   },
 
   ABS(args) {
@@ -710,8 +712,11 @@ function criteriaPredicate(criterion: CellValue): (v: CellValue) => boolean {
   const rhs: CellValue = rhsIsNum ? rhsNum : rhsRaw;
   return (v) => {
     if (isError(v)) return false;
-    if (op === "" || op === "=") return rhsIsNum && typeof v === "number" ? v === rhsNum : looseEqual(v, rhs);
-    if (op === "<>") return rhsIsNum && typeof v === "number" ? v !== rhsNum : !looseEqual(v, rhs);
+    // For equality a blank cell is empty text, so "" and "=" count blanks and
+    // "<>" counts non-blank cells, as in Excel and Sheets.
+    const eqV = v === null && typeof criterion === "string" ? "" : v;
+    if (op === "" || op === "=") return rhsIsNum && typeof eqV === "number" ? eqV === rhsNum : looseEqual(eqV, rhs);
+    if (op === "<>") return rhsIsNum && typeof eqV === "number" ? eqV !== rhsNum : !looseEqual(eqV, rhs);
     const cmp = compareValues(v, rhs);
     if (Number.isNaN(cmp)) return false;
     if (op === ">") return cmp > 0;

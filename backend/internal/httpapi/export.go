@@ -247,6 +247,15 @@ func videoExportHandler(p *persistence.Service, store storage.Driver, reg *jobs.
 			project = render.FlattenSequences(project, render.ParseSequences(meta), 0)
 			storeKey := "designs/" + id + "/exports/video-" + job.ID + "." + format
 			go func() {
+				// A panic in this background goroutine would kill the PROCESS
+				// (the HTTP recoverer only guards request goroutines), and the
+				// timeline it renders can be a client-supplied inline file; it
+				// must fail the job instead.
+				defer func() {
+					if rec := recover(); rec != nil {
+						reg.Fail(job.ID, "render crashed")
+					}
+				}()
 				ctx := context.Background()
 				dir, derr := os.MkdirTemp("", "oc-timeline-assets-*")
 				if derr != nil {
