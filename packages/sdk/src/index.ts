@@ -583,6 +583,26 @@ export interface ShareGrant {
   createdAt: string;
 }
 
+/** An edit made through an API key (issue #99): the @hc/editops operations,
+ *  pending until one live editor has replayed them. */
+export interface AgentEdit {
+  id: string;
+  designId: string;
+  ops: unknown[];
+  status: "pending" | "applied" | "skipped";
+  createdAt: string;
+  appliedAt?: string;
+}
+
+/** The answer to an edit: "applied" when connected editors already replayed
+ *  it, "saved" when it is saved and editors will pick it up. */
+export interface AgentEditOutcome {
+  editId: string;
+  status: "applied" | "saved";
+  liveEditors: boolean;
+  results: { op: string; status: "applied" | "skipped"; id?: string }[];
+}
+
 /** A pending (or resolved) request to access a design (FR-5 request access). */
 export interface AccessRequestView {
   id: string;
@@ -1443,6 +1463,25 @@ export class HyCanvasClient {
    *  history. Pass the returned `nextSeq` as `afterSeq` to page forward.
    *  `branch` selects an in-CRDT branch's lineage (FR-10): the parent prefix up
    *  to the fork plus the branch's own rows, one ascending seq stream. */
+  /** Edits made through an API key that no live editor has replayed yet,
+   *  oldest first (issue #99). */
+  pendingAgentEdits(id: string): Promise<{ items: AgentEdit[] }> {
+    return this.request("GET", `/v1/designs/${id}/edits/pending`);
+  }
+  /** Take the right to replay one agent edit for a short lease. Rejects with
+   *  409 when another editor holds it or it is already applied. */
+  claimAgentEdit(id: string, editId: string, clientId: string): Promise<AgentEdit> {
+    return this.request("POST", `/v1/designs/${id}/edits/${editId}/claim`, { clientId });
+  }
+  /** Record that this client replayed the agent edit it claimed, or
+   *  ("skipped") that the edit no longer fits the live document. */
+  markAgentEditApplied(id: string, editId: string, clientId: string, outcome: "applied" | "skipped" = "applied"): Promise<void> {
+    return this.request("POST", `/v1/designs/${id}/edits/${editId}/applied`, { clientId, outcome });
+  }
+  /** Edit a design with @hc/editops operations (the REST door of issue #99). */
+  editDesign(id: string, ops: unknown[]): Promise<AgentEditOutcome> {
+    return this.request("POST", `/v1/designs/${id}/edits`, { ops });
+  }
   designUpdates(id: string, afterSeq?: number, limit?: number, branch?: string): Promise<DesignUpdatePage> {
     const q = new URLSearchParams();
     if (afterSeq) q.set("afterSeq", String(afterSeq));

@@ -359,6 +359,43 @@ export class DesignDoc {
     this.undoMgr.clear(); // a restore is a fresh baseline (forward-only, not undoable)
   }
 
+  /** True when the editor store holds THIS lineage's document. False right
+   *  after a lineage switch, until this lineage's own state arrives: writing
+   *  the store then would write the lineage just left. */
+  get storeIsOwn(): boolean {
+    return !this.foreignStore;
+  }
+
+  /** Resolves once IndexedDB has loaded this doc's offline state (or at once
+   *  when there is none), capped at `maxMs` so a stuck store never blocks the
+   *  caller. Agent edits (issue #99) wait for it: replaying before the offline
+   *  state lands would seed a second CRDT identity space that merges into
+   *  duplicates. */
+  whenLocalLoaded(maxMs = 3000): Promise<void> {
+    const idb = this.idb;
+    if (!idb || idb.synced) return Promise.resolve();
+    return Promise.race([
+      idb.whenSynced.then(() => undefined),
+      new Promise<void>((resolve) => setTimeout(resolve, maxMs)),
+    ]);
+  }
+
+  /**
+   * Apply a change this user did not make (an agent edit, issue #99) through
+   * the normal store -> Y path, so it reaches every peer and the journal like
+   * any local edit, but keep it off this user's undo stack: their Ctrl+Z
+   * undoes what they did, not what an agent did. `mutate` changes the store
+   * doc and bumps `rev`; the store subscription reconciles synchronously.
+   */
+  applyExternalEdit(mutate: () => void): void {
+    if (this.disposed) return;
+    this.undoMgr.stopCapturing();
+    const before = this.undoMgr.undoStack.length;
+    mutate();
+    while (this.undoMgr.undoStack.length > before) this.undoMgr.undoStack.pop();
+    this.undoMgr.stopCapturing();
+  }
+
   /** Declare that the editor store now holds THIS lineage's authoritative
    *  document (the binder just loaded it), releasing the foreign-store guard.
    *  Without this a doc bound after a lineage switch would refuse to seed

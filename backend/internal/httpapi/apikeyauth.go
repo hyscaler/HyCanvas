@@ -62,6 +62,10 @@ var apiKeyRoutes = []apiKeyRoute{
 	{method: http.MethodPost, re: regexp.MustCompile(`^/api/v1/designs/([^/]+)/export/doc$`), scope: apikeys.ScopeExport, designIdx: 1, label: "http:export_doc"},
 	{method: http.MethodGet, re: regexp.MustCompile(`^/api/v1/designs/([^/]+)/export/doc/([^/]+)/download$`), scope: apikeys.ScopeExport, designIdx: 1, label: "http:export_doc_download"},
 	{method: http.MethodPost, re: regexp.MustCompile(`^/api/v1/designs/([^/]+)/links$`), scope: apikeys.ScopeExport, designIdx: 1, label: "http:create_share_link"},
+	// Issue #99: edit an existing design with @hc/editops operations, and read
+	// back whether a live editor has merged the edit.
+	{method: http.MethodPost, re: regexp.MustCompile(`^/api/v1/designs/([^/]+)/edits$`), scope: apikeys.ScopeWrite, designIdx: 1, label: "http:edit_design"},
+	{method: http.MethodGet, re: regexp.MustCompile(`^/api/v1/designs/([^/]+)/edits/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$`), scope: apikeys.ScopeWrite, designIdx: 1, label: ""},
 }
 
 // matchAPIKeyRoute returns the allowlist entry and the design id (or "").

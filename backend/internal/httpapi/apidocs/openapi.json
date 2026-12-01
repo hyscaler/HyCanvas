@@ -3,7 +3,7 @@
   "info": {
     "title": "HyCanvas Generation API",
     "version": "1.0.0",
-    "description": "Programmatic deck generation and retrieval. Authenticate with a workspace API key (Authorization: Bearer hyk_...), minted by a workspace admin in Dashboard > Members > API keys. Keys are scoped (generate, read, export) and pinned to one workspace. Errors are RFC 7807 problem+json with a stable `code`. The same capabilities are exposed to AI agents over the Model Context Protocol at /mcp (streamable HTTP, same API keys/scopes/budgets)."
+    "description": "Programmatic deck generation and retrieval. Authenticate with a workspace API key (Authorization: Bearer hyk_...), minted by a workspace admin in Dashboard > Members > API keys. Keys are scoped (generate, read, export, write) and pinned to one workspace. Errors are RFC 7807 problem+json with a stable `code`. The same capabilities are exposed to AI agents over the Model Context Protocol at /mcp (streamable HTTP, same API keys/scopes/budgets)."
   },
   "servers": [
     {
@@ -191,7 +191,8 @@
               "enum": [
                 "generate",
                 "read",
-                "export"
+                "export",
+                "write"
               ]
             }
           },
@@ -424,6 +425,140 @@
         }
       }
     },
+    "/designs/{id}/edits": {
+      "post": {
+        "summary": "Edit the design",
+        "description": "Scope: write. Body: { ops: [...] }, a list of edit operations applied in order as one edit: addPage, updatePage, removePage, movePage, addNode, updateNode, removeNode, moveNode, setText, and for video designs addTrack, updateTrack, removeTrack, addClip, updateClip, removeClip, moveClip, addCaptionTrack, setCaptionCue, removeCaptionCue (the MCP edit_design tool describes each). Read the design file first for its page, node, track and clip ids; ids of anything added are assigned when omitted and returned in `results`. At most 200 operations. The edit is saved as a new version and merges live into any editor that has the design open: `status` is `applied` when connected editors already show it, `saved` when they will pick it up. Nothing is saved when an operation fails or the result would not be a valid design file (422, code `invalid_edit`) or breaks a brand lock (422, code `brand_locked`).",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "ops"
+                ],
+                "properties": {
+                  "ops": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 200,
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "op"
+                      ],
+                      "properties": {
+                        "op": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The edit was saved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "editId": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "applied",
+                        "saved"
+                      ]
+                    },
+                    "liveEditors": {
+                      "type": "boolean"
+                    },
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "op": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "applied",
+                              "skipped"
+                            ]
+                          },
+                          "id": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The edit was refused; nothing was saved.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/designs/{id}/edits/{editId}": {
+      "get": {
+        "summary": "Read an edit's status",
+        "description": "Scope: write. `status` is `pending` until a connected editor has merged the edit into the live document, then `applied`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "editId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The edit, with its operations and status."
+          }
+        }
+      }
+    },
     "/workspaces/{id}/api-keys": {
       "get": {
         "summary": "List the workspace's API keys",
@@ -489,7 +624,8 @@
                       "enum": [
                         "generate",
                         "read",
-                        "export"
+                        "export",
+                        "write"
                       ]
                     }
                   }

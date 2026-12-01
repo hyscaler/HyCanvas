@@ -1,7 +1,7 @@
 // Package apikeys owns workspace-scoped API keys for the public generation
 // API (F40 E01/E02). Keys are minted as "hyk_<43 base64url chars>" (256 bits
 // of entropy), stored HASH-ONLY (sha256 hex), shown exactly once at mint, and
-// revocable. Every key carries scopes ("generate", "read", "export") that the
+// revocable. Every key carries scopes ("generate", "read", "export", "write") that the
 // HTTP layer enforces per route group; a key never grants more than the
 // minting user's own workspace access.
 package apikeys
@@ -26,14 +26,16 @@ import (
 const Prefix = "hyk_"
 
 // Scopes the HTTP layer understands. Plain strings on purpose (a future scope
-// must not break existing rows); these three are what v1 mints and enforces.
+// must not break existing rows). Write (issue #99) changes existing designs;
+// it is never implied by another scope, so keys minted before it gain nothing.
 const (
 	ScopeGenerate = "generate"
 	ScopeRead     = "read"
 	ScopeExport   = "export"
+	ScopeWrite    = "write"
 )
 
-var validScopes = map[string]bool{ScopeGenerate: true, ScopeRead: true, ScopeExport: true}
+var validScopes = map[string]bool{ScopeGenerate: true, ScopeRead: true, ScopeExport: true, ScopeWrite: true}
 
 var (
 	ErrNotFound   = errors.New("api key not found")

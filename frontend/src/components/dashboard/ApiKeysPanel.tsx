@@ -13,13 +13,14 @@ import { useToast } from "@/components/ui/Toast";
 import { userMessage } from "@/lib/errors";
 import { tr } from "@/lib/i18n";
 
-const ALL_SCOPES = ["generate", "read", "export"] as const;
+const ALL_SCOPES = ["generate", "read", "export", "write"] as const;
 
 function scopeLabel(scope: string): string {
   switch (scope) {
     case "generate": return tr("dashboard.scope_generate");
     case "read": return tr("dashboard.scope_read");
     case "export": return tr("dashboard.scope_export");
+    case "write": return tr("dashboard.scope_write");
     default: return scope;
   }
 }
