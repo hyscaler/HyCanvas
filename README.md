@@ -98,8 +98,25 @@ Then ask for what you need:
 - "Make a 6-slide deck on our Q3 results in the Midnight theme, and send me a share link."
 - "Turn these meeting notes into a deck, then export it as a PDF."
 - "List the templates I could start a webinar invite from."
+- "On the deck we made yesterday, change the title slide to say Q3 Review and make the subtitle smaller."
 
-The tools are `generate_presentation`, `get_job`, `list_templates`, `list_themes`, `get_design_file`, `export_design` and `create_share_link`, with the same scopes, rate budgets and audit trail as the REST API. The REST reference is served by every instance at `/api/docs` (OpenAPI at `/api/docs/openapi.json`), and `scripts/api-demo.sh` goes from prompt to PDF to share link with plain curl.
+What the MCP tools cover:
+
+| Tool | What it does | Key scope |
+| --- | --- | --- |
+| `generate_presentation` | Makes a deck, doc, poster or social set from a prompt, with an optional theme, template, brand kit and source notes | `generate` |
+| `get_job` | Polls a generation that is still running | any key |
+| `list_templates`, `list_themes` | Lists the templates and built-in themes a generation can start from | any key |
+| `get_design_file` | Reads a design in the open file format | `read` |
+| `edit_design` | Changes an existing design: pages, shapes, text and styles, and a video's tracks, clips and captions | `write` |
+| `export_design` | Returns the PDF and PNG download URLs | `export` |
+| `create_share_link` | Creates a view, comment or edit link, with an optional password and expiry | `export` |
+
+An edit is a list of operations that address the ids `get_design_file` returns, for example `{"op": "setText", "nodeId": "...", "text": "Q3 results"}` or `{"op": "moveClip", "clipId": "...", "startFrame": 90}`. It is saved as a new version you can restore from version history, and it merges live into any editor that has the design open, so people working on it see the change as it happens. An edit that would break the file or a brand lock is refused and saves nothing. The same edits are available over REST at `POST /api/v1/designs/{id}/edits`.
+
+Not covered yet: uploads, comments, members and brand kits, and nested video sequences.
+
+The tools share the scopes, rate budgets and audit trail of the REST API. The REST reference is served by every instance at `/api/docs` (OpenAPI at `/api/docs/openapi.json`), and `scripts/api-demo.sh` goes from prompt to PDF to share link with plain curl.
 
 ## FAQ
 

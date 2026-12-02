@@ -32,6 +32,7 @@
     "@hc/geometry": "*",
     "@hc/print": "*",
     "@hc/publishing": "*",
+    "@hc/editops": "*",
     "@hc/realtime": "*",
     "@hc/schema": "*",
     "@hc/sdk": "*",

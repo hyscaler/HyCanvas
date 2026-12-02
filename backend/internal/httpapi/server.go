@@ -121,7 +121,7 @@ func NewRouter(d Deps) http.Handler {
 	// F40 E07: the MCP endpoint (API-key auth only), at the root like
 	// /realtime - it is a protocol surface, not an /api/v1 REST route.
 	if d.APIKeys != nil && d.Accounts != nil && d.AIStudio != nil && d.Persistence != nil && d.Jobs != nil && d.Sharing != nil && d.Templates != nil {
-		mountMCP(r, d.APIKeys, d.Accounts, d.AIStudio, d.AI, d.Uploads, d.Stock, d.Brand, d.Persistence, d.Jobs, d.Sharing, d.Templates)
+		mountMCP(r, d.APIKeys, d.Accounts, d.AIStudio, d.AI, d.Uploads, d.Stock, d.Brand, d.Persistence, d.Jobs, d.Sharing, d.Templates, d.Realtime)
 	}
 
 	// The /api/v1 surface. Ported modules register their routes here; until a
@@ -195,6 +195,10 @@ func NewRouter(d Deps) http.Handler {
 		}
 		if d.Accounts != nil && d.Brand != nil && d.Persistence != nil {
 			mountSnapshots(api, d.Persistence, d.Brand, d.Accounts)
+		}
+		if d.Accounts != nil && d.Persistence != nil {
+			// Issue #99: edits through an API key or a session, merged live.
+			mountAgentEdits(api, agentEditDeps{p: d.Persistence, br: d.Brand, hub: d.Realtime}, d.Accounts, d.Sharing)
 		}
 		if d.Accounts != nil && d.AIStudio != nil && d.Persistence != nil && d.Jobs != nil {
 			mountAIStudio(api, d.AIStudio, d.Accounts, d.Persistence, d.Jobs)

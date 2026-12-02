@@ -394,6 +394,25 @@ func (h *Hub) BroadcastEvent(designID string, payload map[string]any) {
 	}
 }
 
+// HasLiveEditor reports whether this instance has a connection with edit
+// rights in the design's main-lineage room (issue #99: an API edit waits for
+// such an editor to replay it into the shared document). Branch rooms do not
+// count: an API edit targets the design's main lineage.
+func (h *Hub) HasLiveEditor(designID string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	lr, ok := h.rooms[RoomKey(designID, "")]
+	if !ok {
+		return false
+	}
+	for _, m := range lr.room.members {
+		if m.identity.Role == RoleEditor {
+			return true
+		}
+	}
+	return false
+}
+
 func (h *Hub) roomFor(designID string) *liveRoom {
 	lr, ok := h.rooms[designID]
 	if !ok {

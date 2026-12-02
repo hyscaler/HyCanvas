@@ -53,7 +53,8 @@ type ServerFrame =
       viewport?: { zoom: number; panX: number; panY: number };
     }
   | { t: "facilitator"; clientId: string; name: string } // session facilitator changed (FR-16)
-  | { t: "protected"; nodes: string[] }; // facilitator/protected-lock node set (FR-16)
+  | { t: "protected"; nodes: string[] } // facilitator/protected-lock node set (FR-16)
+  | { t: "agentEdit"; editId: string }; // an API edit is waiting to be replayed (issue #99)
 
 // Offset (ms) between the server clock and this client's clock, captured from
 // the welcome frame's serverTime. serverNow() applies it so all
@@ -86,6 +87,14 @@ export interface AudienceEvent {
   action?: string;
   code?: string;
 }
+/** Agent edits (issue #99): the server announces each edit made through an
+ *  API key so a connected editor replays it into the shared document. */
+const agentEditListeners = new Set<(editId: string) => void>();
+export function onAgentEdit(fn: (editId: string) => void): () => void {
+  agentEditListeners.add(fn);
+  return () => agentEditListeners.delete(fn);
+}
+
 const audienceListeners = new Set<(e: AudienceEvent) => void>();
 export function onAudienceEvent(fn: (e: AudienceEvent) => void): () => void {
   audienceListeners.add(fn);
@@ -319,6 +328,9 @@ export class RealtimeClient {
         break;
       case "comment":
         for (const fn of commentListeners) fn(frame.designId);
+        break;
+      case "agentEdit":
+        for (const fn of agentEditListeners) fn(frame.editId);
         break;
       case "audience":
         for (const fn of audienceListeners) fn({ kind: frame.kind, emoji: frame.emoji, action: frame.action, code: frame.code });

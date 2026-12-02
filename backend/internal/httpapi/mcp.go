@@ -14,6 +14,7 @@
 //	get_design_file       (scope read)      -> persistence.LoadFile
 //	export_design         (scope export)    -> the render/export download URLs
 //	create_share_link     (scope export)    -> sharing.CreateLink
+//	edit_design           (scope write)     -> agentEditDeps.apply (issue #99)
 //
 // Tool-level failures (missing scope, not found, bad input) return result
 // isError=true with a readable message, so the calling model can react;
@@ -40,6 +41,7 @@ import (
 	"hycanvas/backend/internal/apikeys"
 	"hycanvas/backend/internal/jobs"
 	"hycanvas/backend/internal/persistence"
+	"hycanvas/backend/internal/realtime"
 	"hycanvas/backend/internal/sharing"
 	"hycanvas/backend/internal/templates"
 )
@@ -70,10 +72,11 @@ type mcpDeps struct {
 	reg   *jobs.Registry
 	share *sharing.Service
 	tpl   *templates.Service
+	hub   *realtime.Hub // nil when realtime is disabled
 }
 
-func mountMCP(r chi.Router, keys *apikeys.Service, acct *accounts.Service, studio *aistudio.Service, gen *ai.Service, up *uploads.Service, st *stock.Service, br *brand.Service, p *persistence.Service, reg *jobs.Registry, share *sharing.Service, tpl *templates.Service) {
-	d := mcpDeps{keys: keys, acct: acct, ai: studio, gen: gen, up: up, stock: st, brand: br, p: p, reg: reg, share: share, tpl: tpl}
+func mountMCP(r chi.Router, keys *apikeys.Service, acct *accounts.Service, studio *aistudio.Service, gen *ai.Service, up *uploads.Service, st *stock.Service, br *brand.Service, p *persistence.Service, reg *jobs.Registry, share *sharing.Service, tpl *templates.Service, hub *realtime.Hub) {
+	d := mcpDeps{keys: keys, acct: acct, ai: studio, gen: gen, up: up, stock: st, brand: br, p: p, reg: reg, share: share, tpl: tpl, hub: hub}
 	r.Post("/mcp", d.handle)
 	// The spec allows refusing the server-initiated stream outright.
 	r.Get("/mcp", func(w http.ResponseWriter, _ *http.Request) {
@@ -190,7 +193,7 @@ func (d mcpDeps) handle(w http.ResponseWriter, r *http.Request) {
 			"protocolVersion": version,
 			"capabilities":    map[string]any{"tools": map[string]any{}},
 			"serverInfo":      map[string]any{"name": "hycanvas", "version": "1.0.0"},
-			"instructions":    "HyCanvas generation tools. generate_presentation starts (and usually finishes) a deck; if it returns status \"active\", poll get_job. Design files are the open hycanvas.design format. Exports and share links honor the key's scopes.",
+			"instructions":    "HyCanvas generation tools. generate_presentation starts (and usually finishes) a deck; if it returns status \"active\", poll get_job. Design files are the open hycanvas.design format. Exports, share links and edits honor the key's scopes. To change an existing design, read it with get_design_file, then call edit_design with operations that address its page, node, track and clip ids; the edit is saved as a version and merges live into any editor that has the design open.",
 		}, nil)
 	case "ping":
 		writeRPC(w, req.ID, map[string]any{}, nil)
@@ -261,6 +264,30 @@ func mcpToolList() []map[string]any {
 			"name":        "list_themes",
 			"description": "List the built-in theme catalog (id, name, style group, six palette slots, font pair). Pass an id as generate_presentation's themeId.",
 			"inputSchema": obj(map[string]any{}),
+		},
+		{
+			"name": "edit_design",
+			"description": "Change an existing design with a list of operations, applied in order as one edit. Read the design with get_design_file first to learn its page, node, track and clip ids. The edit is saved as a new version (restorable from version history) and merges live into any editor that has the design open; status \"applied\" means open editors already show it, \"saved\" means it is saved and open editors will pick it up. Nothing is saved if any operation fails or the result would not be a valid design. Requires the 'write' scope.\n\n" +
+				"Operations (\"op\" names one):\n" +
+				"- addPage {page?, index?}: a new page (size defaults to the first page's).\n" +
+				"- updatePage {pageId, set}: set page fields (name, background, notes, hidden, ...); a null value removes a field.\n" +
+				"- removePage {pageId}; movePage {pageId, index}.\n" +
+				"- addNode {pageId, node, parentId?, index?}: insert a node in the open file format (same shape as nodes in get_design_file); ids are assigned when omitted. Without parentId it goes on the page itself; index orders it back to front (0 is backmost).\n" +
+				"- updateNode {nodeId, set}: set node fields (transform, size, opacity, fills, name, ...); a null value removes a field. Fields not named are kept.\n" +
+				"- setText {nodeId, text}: replace a text node's text, one paragraph per line, keeping its style.\n" +
+				"- removeNode {nodeId}; moveNode {nodeId, pageId?, parentId?, index?} (without parentId the node moves to the page itself).\n" +
+				"Video designs (meta.kind \"video\"; frames are whole numbers at the project fps):\n" +
+				"- addTrack {track: {kind: video|audio|text|effects|overlay, name?}, index?}; updateTrack {trackId, set}; removeTrack {trackId}.\n" +
+				"- addClip {trackId, clip: {startFrame, outFrame, inFrame?, speed?, assetId?, title?, ...}}; updateClip {clipId, set}; removeClip {clipId}; moveClip {clipId, startFrame?, trackId?}.\n" +
+				"- addCaptionTrack {captions: {lang, cues?}}; setCaptionCue {captionTrackId, cue: {id?, startFrame, endFrame, text}} (adds, or replaces the cue with that id); removeCaptionCue {captionTrackId, cueId}.",
+			"inputSchema": obj(map[string]any{
+				"designId": str("The design id."),
+				"ops": map[string]any{
+					"type": "array", "minItems": 1, "maxItems": 200,
+					"items":       map[string]any{"type": "object", "properties": map[string]any{"op": str("The operation name.")}, "required": []string{"op"}},
+					"description": "The operations, applied in order.",
+				},
+			}, "designId", "ops"),
 		},
 		{
 			"name":        "get_design_file",
@@ -417,6 +444,33 @@ func (d mcpDeps) callTool(r *http.Request, key *apikeys.KeyInfo, name string, ar
 			}, false)
 		}
 		return toolResult(json.RawMessage(b), false)
+
+	case "edit_design":
+		if !keyHasWrite(key) {
+			return toolResult("this API key lacks the 'write' scope", true)
+		}
+		var in struct {
+			DesignID string          `json:"designId"`
+			Ops      json.RawMessage `json:"ops"`
+		}
+		if err := json.Unmarshal(args, &in); err != nil || !d.mcpDesignInWorkspace(r, key, in.DesignID) {
+			return toolResult("design not found", true)
+		}
+		if len(in.Ops) == 0 {
+			return toolResult("ops is required", true)
+		}
+		// The same bar as the REST door: the key's user must still be a
+		// member who may edit (a key outlives a demotion).
+		if err := d.acct.AssertMember(ctx, key.UserID, key.WorkspaceID, "member"); err != nil {
+			return toolResult("the key's user cannot edit designs in this workspace", true)
+		}
+		deps := agentEditDeps{p: d.p, br: d.brand, hub: d.hub}
+		out, rej := deps.apply(ctx, in.DesignID, key.WorkspaceID, key.UserID, key.ID, in.Ops)
+		if rej != nil {
+			return toolResult(rej.Msg, true)
+		}
+		d.keys.Audit(ctx, key, "mcp:edit_design", in.DesignID)
+		return toolResult(out, false)
 
 	case "export_design":
 		if !key.HasScope(apikeys.ScopeExport) {

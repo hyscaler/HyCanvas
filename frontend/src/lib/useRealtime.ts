@@ -10,7 +10,8 @@
 
 import { useEffect, useRef } from "react";
 import type { DesignFile } from "@hc/schema";
-import { connectRealtime, type RealtimeClient } from "@/lib/realtime";
+import { connectRealtime, onAgentEdit, type RealtimeClient } from "@/lib/realtime";
+import { replayPendingAgentEdits } from "@/lib/agentEdits";
 import { DesignDoc } from "@/lib/ydoc";
 import { oc } from "@/lib/sdk";
 import { useEditor } from "@/store/editor";
@@ -179,8 +180,21 @@ export function useRealtime(designId: string | null): void {
         }
       })();
     }
+    // Agent edits (issue #99): replay what an API key changed into this live
+    // document. Announced edits replay at once; a first pass after the
+    // connection settles and a slow poll pick up anything announced while
+    // this editor was away or another editor's claim lapsed.
+    const replay = () => {
+      if (!cancelled && doc === activeDoc) void replayPendingAgentEdits(designId, () => activeDoc);
+    };
+    const offAgentEdit = branch ? () => {} : onAgentEdit(replay);
+    const firstPass = branch ? null : setTimeout(replay, 1500);
+    const poll = branch ? null : setInterval(replay, 45_000);
     return () => {
       cancelled = true;
+      offAgentEdit();
+      if (firstPass) clearTimeout(firstPass);
+      if (poll) clearInterval(poll);
       client.close();
       doc.dispose();
       if (activeClient === client) activeClient = null;

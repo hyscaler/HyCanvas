@@ -1,0 +1,23 @@
+{
+  "name": "@hc/editops",
+  "version": "0.1.0",
+  "license": "AGPL-3.0-only",
+  "private": true,
+  "description": "HyCanvas edit operations: a small, idempotent operation set over the open design file (pages, nodes, text, video timeline), applied identically by the server and by a live editor",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "clean": "rm -rf dist"
+  },
+  "dependencies": {
+    "@hc/schema": "*",
+    "@hc/timeline": "*"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3",
+    "vitest": "^4.1.12"
+  }
+}
