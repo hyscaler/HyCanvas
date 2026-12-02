@@ -116,6 +116,12 @@ function numericValues(args: ArgValue[]): number[] | FormulaError {
   return out;
 }
 
+function aggregateNumber(v: CellValue | undefined): number | undefined {
+  if (typeof v === "number") return v;
+  if (typeof v === "boolean") return v ? 1 : 0;
+  return undefined;
+}
+
 type Fn = (args: ArgValue[], ctx: FnContext) => CellValue;
 
 export interface FnContext {
@@ -476,8 +482,8 @@ export const functions: Record<string, Fn> = {
     let sum = 0;
     for (let i = 0; i < range.length; i++) {
       if (pred(range[i])) {
-        const n = toNumber(sumRange[i] ?? null);
-        if (!isError(n)) sum += n;
+        const n = aggregateNumber(sumRange[i]);
+        if (n !== undefined) sum += n;
       }
     }
     return sum;
@@ -497,8 +503,8 @@ export const functions: Record<string, Fn> = {
     let c = 0;
     for (let i = 0; i < range.length; i++) {
       if (pred(range[i])) {
-        const n = toNumber(avgRange[i] ?? null);
-        if (!isError(n)) {
+        const n = aggregateNumber(avgRange[i]);
+        if (n !== undefined) {
           sum += n;
           c++;
         }
@@ -717,7 +723,8 @@ function criteriaPredicate(criterion: CellValue): (v: CellValue) => boolean {
     const eqV = v === null && typeof criterion === "string" ? "" : v;
     if (op === "" || op === "=") return rhsIsNum && typeof eqV === "number" ? eqV === rhsNum : looseEqual(eqV, rhs);
     if (op === "<>") return rhsIsNum && typeof eqV === "number" ? eqV !== rhsNum : !looseEqual(eqV, rhs);
-    const cmp = compareValues(v, rhs);
+    if (rhsIsNum ? typeof v !== "number" : typeof v !== "string") return false;
+    const cmp = rhsIsNum ? compareValues(v, rhs) : compareValues(String(v).toLowerCase(), rhsRaw.toLowerCase());
     if (Number.isNaN(cmp)) return false;
     if (op === ">") return cmp > 0;
     if (op === "<") return cmp < 0;

@@ -80,6 +80,26 @@ describe("formula - conditional aggregation", () => {
     expect(evaluate('=COUNTIF(A1:A4,"")', c)).toBe(2);
     expect(evaluate('=COUNTIF(A1:A4,"<>")', c)).toBe(2);
   });
+  it("ordering criteria skip blank cells and cells of the other type", () => {
+    const c = ctxFrom({ A1: 1, A2: null, A3: 10, A4: "abc", B1: "b", B2: null, B3: 5 });
+    expect(evaluate('=COUNTIF(A1:A4,"<5")', c)).toBe(1);
+    expect(evaluate('=COUNTIF(A1:A4,"<=0")', c)).toBe(0);
+    expect(evaluate('=COUNTIF(A1:A4,">5")', c)).toBe(1);
+    expect(evaluate('=AVERAGEIF(A1:A4,"<5")', c)).toBe(1);
+    expect(evaluate('=COUNTIF(B1:B3,">a")', c)).toBe(1);
+  });
+  it("text ordering criteria ignore case", () => {
+    const c = ctxFrom({ A1: "B", A2: "a", A3: "c" });
+    expect(evaluate('=COUNTIF(A1:A3,">a")', c)).toBe(2);
+    expect(evaluate('=COUNTIF(A1:A3,"<C")', c)).toBe(2);
+  });
+  it("SUMIF/AVERAGEIF leave blank and text cells out of the sum or average", () => {
+    const c = ctxFrom({ A1: "x", A2: "x", A3: "x", A4: "x", B1: 10, B2: null, B3: "", B4: "5" });
+    expect(evaluate('=AVERAGEIF(A1:A4,"x",B1:B4)', c)).toBe(10);
+    expect(evaluate('=SUMIF(A1:A4,"x",B1:B4)', c)).toBe(10);
+    const blanks = ctxFrom({ A1: "x", B1: null });
+    expect(evaluate('=AVERAGEIF(A1:A1,"x",B1:B1)', blanks)).toEqual({ error: "#DIV/0!" });
+  });
 });
 
 describe("formula - text functions", () => {
