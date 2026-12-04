@@ -258,6 +258,15 @@ func (s *Service) CompleteDirectUpload(ctx context.Context, userID, id, thumbnai
 	if !ok || size <= 0 {
 		return UploadedAsset{}, ErrUploadIncomplete
 	}
+	// A previous attempt may have created the asset and then failed to delete
+	// this row. The object now belongs to that asset: hand it back instead of
+	// inserting a duplicate, and never let the checks below delete it.
+	if existing, found, err := s.assetByStorageKey(ctx, row.WorkspaceID, row.StorageKey); err != nil {
+		return UploadedAsset{}, err
+	} else if found {
+		_, _ = s.db.Exec(ctx, `DELETE FROM "direct_uploads" WHERE id = $1`, row.ID)
+		return s.toUploaded(existing), nil
+	}
 	reject := func(cause error) (UploadedAsset, error) {
 		// Invalid object: remove it and the row so nothing lingers half-done.
 		_ = s.storage.Delete(row.StorageKey)
@@ -306,13 +315,31 @@ func (s *Service) CompleteDirectUpload(ctx context.Context, userID, id, thumbnai
 		ext = strings.SplitN(parts[1], "+", 2)[0]
 	}
 	finalKey := "assets/" + row.WorkspaceID + "/" + row.ID + "." + ext
-	if err := s.storage.Rename(row.StorageKey, finalKey); err != nil {
-		return UploadedAsset{}, err
+	// A retry after a failed asset insert finds the object already promoted
+	// (the row followed it below), so there is nothing to move.
+	if row.StorageKey != finalKey {
+		if err := s.storage.Rename(row.StorageKey, finalKey); err != nil {
+			return UploadedAsset{}, err
+		}
+		// Point the row at the object's new key, so a retry completes without
+		// a re-upload and the expiry sweep removes the object it really has.
+		if _, err := s.db.Exec(ctx, `UPDATE "direct_uploads" SET "storage_key" = $1 WHERE id = $2`, finalKey, row.ID); err != nil {
+			// Put the object back where the row still says it is.
+			if rerr := s.storage.Rename(finalKey, row.StorageKey); rerr != nil {
+				slog.Warn("direct-upload complete: could not restore pending object", "id", row.ID, "key", finalKey, "err", rerr)
+			}
+			return UploadedAsset{}, err
+		}
 	}
 
 	var thumb *string
 	if thumbnail != "" {
 		thumb = &thumbnail
+	}
+	if s.beforeCreateAsset != nil {
+		if err := s.beforeCreateAsset(); err != nil {
+			return UploadedAsset{}, err
+		}
 	}
 	asset, err := s.createAsset(ctx, createAssetInput{
 		workspaceID: row.WorkspaceID, kind: kindMap[sniff.Kind], storageKey: finalKey, filename: row.Filename,
@@ -320,8 +347,8 @@ func (s *Service) CompleteDirectUpload(ctx context.Context, userID, id, thumbnai
 		uploadedByID: &row.UserID, mediaKind: string(sniff.Kind),
 	})
 	if err != nil {
-		// The object is already at its final key; better to keep it and fail the
-		// request (retryable) than delete user bytes on a transient DB error.
+		// The object is at its final key and the row points there; keep both and
+		// fail the request, so a retry completes without the bytes again.
 		return UploadedAsset{}, err
 	}
 	_, _ = s.db.Exec(ctx, `DELETE FROM "direct_uploads" WHERE id = $1`, row.ID)
@@ -358,11 +385,20 @@ func (s *Service) SweepExpiredDirectUploads(ctx context.Context) (int, error) {
 		// it has to be reclaimed here too or an abandoned 300 MB upload would
 		// sit on the spool disk until someone noticed.
 		discardSpool(e.id)
+		// A promoted object whose asset was created (only the row delete failed)
+		// belongs to that asset now; drop the row and keep the object.
+		owned, err := s.assetOwnsKey(ctx, e.key)
+		if err != nil {
+			slog.Warn("direct-upload sweep: asset lookup failed", "key", e.key, "err", err)
+			continue
+		}
 		// Storage first: if the delete fails the row stays and the next sweep
 		// retries, so an object can never outlive its row unnoticed.
-		if err := s.storage.Delete(e.key); err != nil {
-			slog.Warn("direct-upload sweep: object delete failed", "key", e.key, "err", err)
-			continue
+		if !owned {
+			if err := s.storage.Delete(e.key); err != nil {
+				slog.Warn("direct-upload sweep: object delete failed", "key", e.key, "err", err)
+				continue
+			}
 		}
 		if _, err := s.db.Exec(ctx, `DELETE FROM "direct_uploads" WHERE id = $1`, e.id); err != nil {
 			slog.Warn("direct-upload sweep: row delete failed", "id", e.id, "err", err)
