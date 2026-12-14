@@ -87,7 +87,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v6
         with:
-          go-version: "1.26"
+          go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
       # Stage the exported frontend into the gitignored go:embed target.
       - uses: actions/download-artifact@v8
