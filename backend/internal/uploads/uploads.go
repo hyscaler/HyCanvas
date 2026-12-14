@@ -67,6 +67,9 @@ type Service struct {
 	resolve        func(host string) ([]net.IP, error)                               // overridable for tests
 	dial           func(ctx context.Context, network, addr string) (net.Conn, error) // overridable for tests; addr carries the vetted IP
 	client         *http.Client
+	// beforeCreateAsset, when set, runs just before a direct upload's asset
+	// row is inserted; tests use it to inject a transient insert failure.
+	beforeCreateAsset func() error
 }
 
 // NewService wires the uploads service.

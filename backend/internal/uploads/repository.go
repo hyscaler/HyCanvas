@@ -86,6 +86,29 @@ func (s *Service) getAsset(ctx context.Context, id string) (assetRow, error) {
 	return a, err
 }
 
+// assetByStorageKey finds the asset stored at key in a workspace, if any.
+func (s *Service) assetByStorageKey(ctx context.Context, workspaceID, key string) (assetRow, bool, error) {
+	a, err := scanAsset(s.db.QueryRow(ctx, `SELECT `+assetCols+` FROM "assets" WHERE "workspace_id" = $1 AND "storage_key" = $2 LIMIT 1`, workspaceID, key))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return assetRow{}, false, nil
+	}
+	if err != nil {
+		return assetRow{}, false, err
+	}
+	return a, true, nil
+}
+
+// assetOwnsKey reports whether an asset is stored at key. Only promoted keys
+// (assets/<workspace>/...) can be; a pending key never is.
+func (s *Service) assetOwnsKey(ctx context.Context, key string) (bool, error) {
+	parts := strings.SplitN(key, "/", 3)
+	if len(parts) != 3 || parts[0] != "assets" {
+		return false, nil
+	}
+	_, found, err := s.assetByStorageKey(ctx, parts[1], key)
+	return found, err
+}
+
 func (s *Service) listByWorkspace(ctx context.Context, workspaceID string) ([]assetRow, error) {
 	rows, err := s.db.Query(ctx, `SELECT `+assetCols+` FROM "assets" WHERE "workspace_id" = $1 ORDER BY "created_at" DESC`, workspaceID)
 	if err != nil {
